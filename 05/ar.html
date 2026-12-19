@@ -1,0 +1,33 @@
+<html>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>CS460 Assignment 5 — AR.js</title>
+    <script src="https://aframe.io/releases/1.3.0/aframe.min.js"></script>
+    <script src="https://cs460.org/js/aframe-ar.js"></script>
+  </head>
+  <body style="margin: 0px; overflow: hidden;">
+    <a-scene
+      embedded
+      arjs
+      gltf-model="dracoDecoderPath: https://www.gstatic.com/draco/versioned/decoders/1.5.7/;"
+    >
+      <a-marker preset="hiro">
+        <a-entity
+          position="-0.9 -0.70 -0.62"
+          rotation="0 0 0"
+          scale="0.05 0.05 0.05"
+          gltf-model="Spectacular%20Turing-Jaiks.glb"
+        ></a-entity>
+
+        <a-entity
+          position="0.8 0 0"
+          rotation="0 0 0"
+          scale="1.2 1.2 1.2"
+          gltf-model="DRE_PRM_AP01_04_Mortar_Pestle_LOD0_fabrice_20260503.glb"
+        ></a-entity>
+      </a-marker>
+      <a-entity camera></a-entity>
+    </a-scene>
+  </body>
+</html>

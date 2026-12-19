@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CS460 Assignment 5 — WebGPU PBR Super Bonus</title>
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0e14;
+    }
+    #renderCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #error {
+      position: fixed;
+      top: 16px;
+      left: 16px;
+      right: 320px;
+      padding: 12px 16px;
+      color: #fff;
+      background: rgba(180, 30, 30, 0.85);
+      border-radius: 8px;
+      font: 14px/1.4 system-ui, -apple-system, sans-serif;
+    }
+  </style>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+  <script src="https://cdn.babylonjs.com/loaders/babylon.glTF2FileLoader.min.js"></script>
+</head>
+<body>
+  <canvas id="renderCanvas"></canvas>
+  <div id="error" hidden></div>
+
+  <script type="module">
+    import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+    const canvas = document.getElementById('renderCanvas');
+    const errorBox = document.getElementById('error');
+
+    const PRESETS = {
+      'Glossy ClearCoat (Scan Texture)': {
+        useScanTexture: true,
+        albedoColor: '#ffffff',
+        metallic: 0.15,
+        roughness: 0.25,
+        clearCoat: 1.0,
+        clearCoatRoughness: 0.06,
+        iridescence: 0.35,
+        iridescenceIOR: 1.3,
+        sheen: 0.0
+      },
+      'Iridescent Chrome': {
+        useScanTexture: false,
+        albedoColor: '#d9e4ff',
+        metallic: 1.0,
+        roughness: 0.12,
+        clearCoat: 0.8,
+        clearCoatRoughness: 0.05,
+        iridescence: 1.0,
+        iridescenceIOR: 1.55,
+        sheen: 0.0
+      },
+      'Brushed Gold': {
+        useScanTexture: false,
+        albedoColor: '#ffd269',
+        metallic: 1.0,
+        roughness: 0.28,
+        clearCoat: 0.4,
+        clearCoatRoughness: 0.12,
+        iridescence: 0.15,
+        iridescenceIOR: 1.3,
+        sheen: 0.0
+      },
+      'Velvet Sheen': {
+        useScanTexture: true,
+        albedoColor: '#d4b8ff',
+        metallic: 0.05,
+        roughness: 0.78,
+        clearCoat: 0.0,
+        clearCoatRoughness: 0.2,
+        iridescence: 0.0,
+        iridescenceIOR: 1.3,
+        sheen: 1.0
+      }
+    };
+
+    async function main() {
+      if (!navigator.gpu) {
+        throw new Error('WebGPU is not supported or enabled in this browser. Enable WebGPU and reload.');
+      }
+
+      const engine = new BABYLON.WebGPUEngine(canvas, { antialiasing: true });
+      await engine.initAsync();
+
+      const scene = new BABYLON.Scene(engine);
+      scene.clearColor = new BABYLON.Color4(0.04, 0.06, 0.09, 1.0);
+
+      // Load poly.glb
+      await BABYLON.SceneLoader.AppendAsync('', 'poly.glb', scene);
+
+      // Default camera & multi-light rig for instant PBR shading (no external .env fetch blocking frame 1)
+      scene.createDefaultCameraOrLight(true, true, true);
+      scene.activeCamera.attachControl(canvas, true);
+
+      const hemi = new BABYLON.HemisphericLight('hemi', new BABYLON.Vector3(0, 1, 0), scene);
+      hemi.intensity = 1.4;
+      hemi.groundColor = new BABYLON.Color3(0.25, 0.3, 0.4);
+
+      const keyLight = new BABYLON.DirectionalLight('keyLight', new BABYLON.Vector3(-1, -2, -1), scene);
+      keyLight.intensity = 2.8;
+
+      const rimLight = new BABYLON.PointLight('rimLight', new BABYLON.Vector3(2, 2, 2), scene);
+      rimLight.diffuse = new BABYLON.Color3(0.6, 0.8, 1.0);
+      rimLight.intensity = 4.0;
+
+      // Grab loaded mesh(es) and capture original albedo texture
+      const targetMeshes = scene.meshes.filter((m) => m.getTotalVertices() > 0);
+      let originalTexture = null;
+      for (const mesh of targetMeshes) {
+        if (mesh.material && mesh.material.albedoTexture) {
+          originalTexture = mesh.material.albedoTexture;
+          break;
+        }
+      }
+
+      // Create custom Babylon.js PBRMaterial with ClearCoat, Iridescence, and Sheen
+      const pbr = new BABYLON.PBRMaterial('webgpuPBR', scene);
+      pbr.environmentIntensity = 1.25;
+      pbr.clearCoat.isEnabled = true;
+      pbr.iridescence.isEnabled = true;
+      pbr.sheen.isEnabled = true;
+      pbr.sheen.color = new BABYLON.Color3(0.85, 0.7, 1.0);
+
+      for (const mesh of targetMeshes) {
+        mesh.material = pbr;
+      }
+
+      const params = {
+        preset: 'Glossy ClearCoat (Scan Texture)',
+        autoRotate: true,
+        ...PRESETS['Glossy ClearCoat (Scan Texture)']
+      };
+
+      function syncMaterial() {
+        pbr.albedoTexture = params.useScanTexture ? originalTexture : null;
+        pbr.albedoColor = BABYLON.Color3.FromHexString(params.albedoColor);
+        pbr.metallic = params.metallic;
+        pbr.roughness = params.roughness;
+
+        pbr.clearCoat.isEnabled = params.clearCoat > 0;
+        pbr.clearCoat.intensity = params.clearCoat;
+        pbr.clearCoat.roughness = params.clearCoatRoughness;
+
+        pbr.iridescence.isEnabled = params.iridescence > 0;
+        pbr.iridescence.intensity = params.iridescence;
+        pbr.iridescence.indexOfRefraction = params.iridescenceIOR;
+
+        pbr.sheen.isEnabled = params.sheen > 0;
+        pbr.sheen.intensity = params.sheen;
+      }
+
+      syncMaterial();
+
+      // Tweakpane UI for live PBR material exploration
+      const pane = new Pane({ title: 'WebGPU PBR Material' });
+      pane.addBinding(params, 'preset', {
+        options: Object.keys(PRESETS).reduce((acc, k) => ({ ...acc, [k]: k }), {})
+      }).on('change', (ev) => {
+        Object.assign(params, PRESETS[ev.value]);
+        syncMaterial();
+        pane.refresh();
+      });
+
+      pane.addBinding(params, 'useScanTexture', { label: 'Scan Texture' }).on('change', syncMaterial);
+      pane.addBinding(params, 'albedoColor', { label: 'Albedo Color' }).on('change', syncMaterial);
+      pane.addBinding(params, 'metallic', { min: 0, max: 1, step: 0.01 }).on('change', syncMaterial);
+      pane.addBinding(params, 'roughness', { min: 0, max: 1, step: 0.01 }).on('change', syncMaterial);
+      pane.addBinding(params, 'clearCoat', { min: 0, max: 1, step: 0.01, label: 'Clear Coat' }).on('change', syncMaterial);
+      pane.addBinding(params, 'clearCoatRoughness', { min: 0, max: 1, step: 0.01, label: 'Coat Rough' }).on('change', syncMaterial);
+      pane.addBinding(params, 'iridescence', { min: 0, max: 1, step: 0.01 }).on('change', syncMaterial);
+      pane.addBinding(params, 'iridescenceIOR', { min: 1.0, max: 2.2, step: 0.02, label: 'Irid. IOR' }).on('change', syncMaterial);
+      pane.addBinding(params, 'sheen', { min: 0, max: 1, step: 0.01 }).on('change', syncMaterial);
+      pane.addBinding(params, 'autoRotate', { label: 'Auto Rotate' });
+
+      const rootNode = scene.meshes[0];
+      engine.runRenderLoop(() => {
+        if (params.autoRotate && rootNode) {
+          rootNode.rotate(BABYLON.Axis.Y, 0.005, BABYLON.Space.WORLD);
+        }
+        scene.render();
+      });
+
+      addEventListener('resize', () => engine.resize());
+    }
+
+    main().catch((err) => {
+      errorBox.hidden = false;
+      errorBox.textContent = err.message || String(err);
+      console.error(err);
+    });
+  </script>
+</body>
+</html>

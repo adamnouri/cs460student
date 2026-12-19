@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CS460 Assignment 5 — Three.js Visualization</title>
+  <style>
+    html, body {
+      background-color: #000;
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden !important;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+  </style>
+
+  <script src="https://mrdoob.github.io/stats.js/build/stats.min.js"></script>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { AnaglyphEffect } from 'three/addons/effects/AnaglyphEffect.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { VertexNormalsHelper } from 'three/addons/helpers/VertexNormalsHelper.js';
+    import { Pane } from 'https://cdn.jsdelivr.net/npm/tweakpane@4.0.5/dist/tweakpane.min.js';
+
+    let scene, camera, renderer, controls, effect, light, ambientLight, pane, stats;
+
+    // SETTINGS and HELPER for TWEAKPANE
+    window['SCENE'] = {
+      'anaglyph': false,
+      'poly': null,
+      'rotate_poly': false,
+      'do_rotate_poly': function () {
+        window['SCENE']['rotate_poly'] = !window['SCENE']['rotate_poly'];
+      },
+      'blender': null,
+      'blender_mesh': null,
+      'blender_helper': null,
+      'rotate_blender': false,
+      'do_rotate_blender': function () {
+        window['SCENE']['rotate_blender'] = !window['SCENE']['rotate_blender'];
+      },
+      'blender_old_material': null,
+      'change_material': function () {
+        const mesh = window['SCENE']['blender_mesh'];
+        if (!mesh) return;
+        if (!window['SCENE']['blender_old_material']) {
+          window['SCENE']['blender_old_material'] = mesh.material.clone();
+          mesh.material = new THREE.MeshNormalMaterial();
+        } else {
+          mesh.material = window['SCENE']['blender_old_material'].clone();
+          window['SCENE']['blender_old_material'] = null;
+        }
+      }
+    };
+
+    function findFirstMesh(object) {
+      let found = null;
+      object.traverse((child) => {
+        if (!found && child.isMesh) {
+          found = child;
+        }
+      });
+      return found;
+    }
+
+    window.onload = function () {
+      scene = new THREE.Scene();
+
+      const fov = 75;
+      const ratio = window.innerWidth / window.innerHeight;
+      const zNear = 0.1;
+      const zFar = 10000;
+      camera = new THREE.PerspectiveCamera(fov, ratio, zNear, zFar);
+      camera.position.set(0, 20, 35);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      document.body.appendChild(renderer.domElement);
+
+      // Stats.js widget
+      stats = new Stats();
+      document.body.appendChild(stats.domElement);
+
+      // AnaglyphEffect
+      effect = new AnaglyphEffect(renderer);
+      effect.setSize(window.innerWidth, window.innerHeight);
+
+      // OrbitControls
+      controls = new OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+
+      // Lights
+      ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+      scene.add(ambientLight);
+
+      light = new THREE.DirectionalLight(0xffffff, 5.0);
+      light.position.set(10, 100, 10);
+      scene.add(light);
+
+      // Tweakpane UI
+      pane = new Pane();
+      const sceneui = pane.addFolder({ title: 'Scene' });
+      sceneui.addBinding(window.SCENE, 'anaglyph');
+      sceneui.addBinding(light.position, 'x', { min: -100, max: 100, label: 'Light X' });
+      sceneui.addBinding(light.position, 'y', { min: -100, max: 100, label: 'Light Y' });
+      sceneui.addBinding(light.position, 'z', { min: -100, max: 100, label: 'Light Z' });
+      sceneui.addBinding(light, 'intensity', { min: 0, max: 10, label: 'Light Intensity' });
+      sceneui.addBinding(ambientLight, 'color', {
+        color: { type: 'float' },
+        label: 'AmbientLight Color'
+      });
+
+      const loader = new GLTFLoader();
+
+      // Load original PolyCam mesh
+      loader.load(
+        'poly.glb',
+        function (gltf) {
+          const poly = gltf.scenes[0].children[0];
+          poly.scale.set(10, 10, 10);
+          poly.quaternion.w = 1;
+          poly.quaternion.x = 0;
+          poly.quaternion.y = 0;
+          poly.quaternion.z = 0;
+          poly.translateX(10);
+          scene.add(gltf.scene);
+
+          window.SCENE.poly = poly;
+
+          const polyMesh = findFirstMesh(poly);
+          const polyui = pane.addFolder({ title: 'PolyCam Mesh' });
+          if (polyMesh && polyMesh.material) {
+            polyui.addBinding(polyMesh.material, 'wireframe');
+          }
+          polyui.addButton({ title: 'rotate!' }).on('click', () => {
+            window.SCENE.do_rotate_poly();
+          });
+        },
+        undefined,
+        function (error) {
+          console.error('Error loading poly.glb:', error);
+        }
+      );
+
+      // Load edited Blender mesh (export from Blender as edited.glb in 05/)
+      loader.load(
+        'edited.glb',
+        function (gltf) {
+          const blender = gltf.scenes[0].children[0];
+          blender.scale.set(10, 10, 10);
+          blender.quaternion.w = 1;
+          blender.quaternion.x = 0;
+          blender.quaternion.y = 0;
+          blender.quaternion.z = 0;
+          blender.translateX(-12);
+          scene.add(gltf.scene);
+
+          const blenderMesh = findFirstMesh(blender);
+          window.SCENE.blender = blender;
+          window.SCENE.blender_mesh = blenderMesh;
+
+          const helper = new VertexNormalsHelper(blenderMesh, 0.4, 'blue');
+          helper.visible = false;
+          scene.add(helper);
+          window.SCENE.blender_helper = helper;
+
+          const blenderui = pane.addFolder({ title: 'Blender Mesh' });
+          blenderui.addBinding(helper, 'visible', { label: 'Show normals!' });
+          blenderui.addButton({ title: 'Change Material!' }).on('click', () => {
+            window.SCENE.change_material();
+          });
+          blenderui.addButton({ title: 'rotate!' }).on('click', () => {
+            window.SCENE.do_rotate_blender();
+          });
+        },
+        undefined,
+        function () {
+          console.info('edited.glb not found yet — export your Blender model to 05/edited.glb to display it here.');
+        }
+      );
+
+      window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        effect.setSize(window.innerWidth, window.innerHeight);
+      });
+
+      animate();
+    };
+
+    const q180 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
+    const qIdentity = new THREE.Quaternion(0, 0, 0, 1);
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if (window.SCENE.poly) {
+        const target = window.SCENE.rotate_poly ? q180 : qIdentity;
+        window.SCENE.poly.quaternion.slerp(target, 0.01);
+      }
+
+      if (window.SCENE.blender) {
+        const target = window.SCENE.rotate_blender ? q180 : qIdentity;
+        window.SCENE.blender.quaternion.slerp(target, 0.01);
+        if (window.SCENE.blender_helper) {
+          window.SCENE.blender_helper.update();
+        }
+      }
+
+      controls.update();
+
+      if (window.SCENE.anaglyph) {
+        effect.render(scene, camera);
+      } else {
+        renderer.render(scene, camera);
+      }
+
+      if (stats) {
+        stats.update();
+      }
+    }
+  </script>
+</body>
+</html>
